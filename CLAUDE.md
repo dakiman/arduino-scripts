@@ -66,15 +66,16 @@ The sketch is split across several `.ino` files in this folder. The Arduino buil
 | `fetchers.ino`      | every `fetch*` function, Netdata chart helpers, JSON filters         |
 | `render_tft.ino`    | TFT chrome (header/footer/loading) + per-page renderers + weather icons |
 | `render_oled.ino`   | SSD1306 secondary display rendering + HN ticker                      |
-| `partitions.csv`    | huge_app partition table (3 MB app, no OTA)                          |
 
 When adding a new page: stub a `fetchSomething()` in `fetchers.ino` (state goes into a global struct in the main file), add a `renderSomething()` in `render_tft.ino`, then wire both into the `Page` enum + `renderPage`/`fetchPage` switches in the main file. Refresh cadence goes in `REFRESH_MS[]`. Accent color goes in `PAGE_ACCENTS[]`.
 
-## Partition table
+## Partition scheme
 
-`partitions.csv` in this folder switches the board from the stock "Default 4MB w/ spiffs" scheme (1.3 MB app cap) to `huge_app` (3 MB app, no OTA). Arduino IDE and arduino-cli both auto-detect a `partitions.csv` sitting next to the sketch and use it instead of the board-menu choice — no extra build flag needed.
+The sketch needs the `huge_app` scheme (3 MB app, no OTA) — the stock "Default 4MB with spiffs" caps the app at 1.3 MB and we were already at ~89% of that. `huge_app` takes us to ~37 % with the same code. SPIFFS shrinks to 896 KB (unused) and OTA is dropped (we flash over USB).
 
-If you ever want OTA back, drop or rename `partitions.csv` and reflash; this returns to whatever the board menu has selected.
+The scheme is **not** auto-detected — it has to be passed in the FQBN as `:PartitionScheme=huge_app` on every compile and upload (see commands below). If you forget the suffix, the build silently falls back to the default scheme and reports the 1.3 MB cap.
+
+If you ever want OTA back, drop the `:PartitionScheme=huge_app` suffix and reflash.
 
 ## Flashing
 
@@ -86,14 +87,15 @@ C:\Users\User\AppData\Local\Programs\Arduino IDE\resources\app\lib\backend\resou
 
 Board: **ESP32 Dev Module**, FQBN `esp32:esp32:esp32`. The ESP32 enumerates as **COM7** (`Serial Port (USB)` in `arduino-cli board list` — COM1 is the built-in port, COM5/COM6 are other devices). If COM7 is missing, re-run `board list` to confirm the new port; the FTDI/CP210x can shift after a reboot.
 
-Make sure all the files in this repo (`*.ino` + `partitions.csv`) are present in `C:\Users\User\Documents\Arduino\sketch_may23a\` before compiling — the build picks up every `.ino` next to the main sketch.
+Make sure every `.ino` from this repo is present in `C:\Users\User\Documents\Arduino\sketch_may23a\` before compiling — the build picks up every `.ino` next to the main sketch.
 
 Compile + upload from PowerShell:
 
 ```powershell
-$cli = "$env:LOCALAPPDATA\Programs\Arduino IDE\resources\app\lib\backend\resources\arduino-cli.exe"
-& $cli compile --fqbn esp32:esp32:esp32 "C:\Users\User\Documents\Arduino\sketch_may23a"
-& $cli upload  --fqbn esp32:esp32:esp32 --port COM7 "C:\Users\User\Documents\Arduino\sketch_may23a"
+$cli  = "$env:LOCALAPPDATA\Programs\Arduino IDE\resources\app\lib\backend\resources\arduino-cli.exe"
+$fqbn = "esp32:esp32:esp32:PartitionScheme=huge_app"
+& $cli compile --fqbn $fqbn "C:\Users\User\Documents\Arduino\sketch_may23a"
+& $cli upload  --fqbn $fqbn --port COM7 "C:\Users\User\Documents\Arduino\sketch_may23a"
 ```
 
-Compile takes ~30 s; upload ~12 s. With `partitions.csv` in place the app limit is 3 MB; expect the binary to occupy ~35-40 % of that. The first upload after switching partition schemes always rewrites the partition table, so the bootloader may briefly show garbage before the new app boots — that's normal.
+Compile takes ~30 s; upload ~12 s. With `huge_app` selected the app limit is 3 MB; expect the binary to occupy ~35-40 % of that. The first upload after switching partition schemes always rewrites the partition table, so the bootloader may briefly show garbage before the new app boots — that's normal.
