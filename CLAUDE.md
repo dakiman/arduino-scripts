@@ -55,6 +55,27 @@ If you add new content, keep this split — having the color match the visual hi
 - Do not touch the SPI bus from the OLED side; OLED is on I2C only.
 - VCC and GND polarity matters — reverse polarity can permanently damage either display.
 
+## Source layout
+
+The sketch is split across several `.ino` files in this folder. The Arduino build concatenates them all into one compilation unit, so they share globals and types — no headers, no manual prototypes (a few cross-file ones live at the top of the main file as belt+suspenders).
+
+| File                | Holds                                                                |
+|---------------------|----------------------------------------------------------------------|
+| `sketch_may23a.ino` | includes, config consts, types & globals, `setup`/`loop`, button SM, `renderPage` dispatch, cross-file forward decls |
+| `net.ino`           | `httpGet` (http + https in one wrapper)                              |
+| `fetchers.ino`      | every `fetch*` function, Netdata chart helpers, JSON filters         |
+| `render_tft.ino`    | TFT chrome (header/footer/loading) + per-page renderers + weather icons |
+| `render_oled.ino`   | SSD1306 secondary display rendering + HN ticker                      |
+| `partitions.csv`    | huge_app partition table (3 MB app, no OTA)                          |
+
+When adding a new page: stub a `fetchSomething()` in `fetchers.ino` (state goes into a global struct in the main file), add a `renderSomething()` in `render_tft.ino`, then wire both into the `Page` enum + `renderPage`/`fetchPage` switches in the main file. Refresh cadence goes in `REFRESH_MS[]`. Accent color goes in `PAGE_ACCENTS[]`.
+
+## Partition table
+
+`partitions.csv` in this folder switches the board from the stock "Default 4MB w/ spiffs" scheme (1.3 MB app cap) to `huge_app` (3 MB app, no OTA). Arduino IDE and arduino-cli both auto-detect a `partitions.csv` sitting next to the sketch and use it instead of the board-menu choice — no extra build flag needed.
+
+If you ever want OTA back, drop or rename `partitions.csv` and reflash; this returns to whatever the board menu has selected.
+
 ## Flashing
 
 `arduino-cli` is not on PATH. It ships bundled with the Arduino IDE — full path:
@@ -65,6 +86,8 @@ C:\Users\User\AppData\Local\Programs\Arduino IDE\resources\app\lib\backend\resou
 
 Board: **ESP32 Dev Module**, FQBN `esp32:esp32:esp32`. The ESP32 enumerates as **COM7** (`Serial Port (USB)` in `arduino-cli board list` — COM1 is the built-in port, COM5/COM6 are other devices). If COM7 is missing, re-run `board list` to confirm the new port; the FTDI/CP210x can shift after a reboot.
 
+Make sure all the files in this repo (`*.ino` + `partitions.csv`) are present in `C:\Users\User\Documents\Arduino\sketch_may23a\` before compiling — the build picks up every `.ino` next to the main sketch.
+
 Compile + upload from PowerShell:
 
 ```powershell
@@ -73,4 +96,4 @@ $cli = "$env:LOCALAPPDATA\Programs\Arduino IDE\resources\app\lib\backend\resourc
 & $cli upload  --fqbn esp32:esp32:esp32 --port COM7 "C:\Users\User\Documents\Arduino\sketch_may23a"
 ```
 
-Compile takes ~30 s; upload ~12 s. Sketch currently sits at ~89% of the 1.3 MB app partition — keep an eye on flash usage when adding features.
+Compile takes ~30 s; upload ~12 s. With `partitions.csv` in place the app limit is 3 MB; expect the binary to occupy ~35-40 % of that. The first upload after switching partition schemes always rewrites the partition table, so the bootloader may briefly show garbage before the new app boots — that's normal.
